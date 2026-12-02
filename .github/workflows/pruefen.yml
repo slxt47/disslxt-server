@@ -1,0 +1,24 @@
+# Prüfungen für den Installer: Syntax, shellcheck, Schlüssel-Gleichheit, Installer-Test im Wegwerf-Container.
+name: Prüfen
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  pruefen:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n
+        run: for f in get.sh install.sh disslxt scripts/*.sh tests/*.sh tests/attrappen/docker; do bash -n "$f"; done
+      - name: shellcheck
+        run: shellcheck -S warning -e SC1111,SC1112 get.sh install.sh disslxt scripts/*.sh tests/*.sh tests/attrappen/docker
+      - name: Python
+        run: python3 -m py_compile lizenz.py tests/attrappen/*.py
+      - name: Signaturschlüssel überall gleich
+        run: |
+          pub="$(cut -d' ' -f1,2 signatur.pub)"
+          for f in get.sh disslxt; do grep -qF "$pub" "$f" || { echo "::error::$f hat einen anderen Schlüssel als signatur.pub"; exit 1; }; done
+      - name: Installer-Test (Wegwerf-Container mit Attrappen)
+        run: bash tests/inst-test.sh

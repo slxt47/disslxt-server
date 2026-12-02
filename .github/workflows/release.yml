@@ -1,0 +1,32 @@
+# Release bei Tag vX.Y.Z (muss zu INSTALLER_VERSION in versionen.env passen): Installer-Test, dann
+# disslxt-server.tar.gz + get.sh + SHA256SUMS als ENTWURF. Signiert wird NICHT hier – auf GitHub liegt kein
+# Signatur-Geheimnis. Der Herausgeber prüft den Entwurf auf seinem Server gegen den Tag, signiert SHA256SUMS und
+# veröffentlicht (scripts/release-signieren.sh). Erst dann finden get.sh und `disslxt update` die neue Version.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  entwurf:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version und Images prüfen
+        run: |
+          v="$(sed -n 's/^INSTALLER_VERSION=//p' versionen.env)"
+          [ "${GITHUB_REF_NAME}" = "v$v" ] || { echo "::error::Tag ${GITHUB_REF_NAME} passt nicht zu INSTALLER_VERSION $v"; exit 1; }
+          if grep -q 'AUSSTEHEND' versionen.env; then echo "::error::versionen.env enthält noch Platzhalter statt Image-Digests"; exit 1; fi
+      - name: Installer-Test
+        run: bash tests/inst-test.sh
+      - name: Bauen (ohne Signatur)
+        run: bash scripts/release-bauen.sh aus
+      - name: GitHub-Release als Entwurf
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$(awk '/^## /{n++} n==1' CHANGELOG.md)"
+          gh release create "${GITHUB_REF_NAME}" aus/disslxt-server.tar.gz aus/get.sh aus/SHA256SUMS \
+            --draft --title "disslxt-Installer ${GITHUB_REF_NAME}" --notes "$notes"
+          echo "Entwurf angelegt – signieren und veröffentlichen: bash scripts/release-signieren.sh ${GITHUB_REF_NAME}" >> "$GITHUB_STEP_SUMMARY"

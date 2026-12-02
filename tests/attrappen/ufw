@@ -1,0 +1,4 @@
+#!/bin/sh
+echo "ufw $*" >> /tmp/ufw.log
+[ "$1" = status ] && { echo "Status: active"; grep -q allow /tmp/ufw.log 2>/dev/null && echo "443/tcp ALLOW Anywhere # disslxt"; }
+exit 0

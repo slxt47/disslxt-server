@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Docker-Attrappe für tests/inst-test.sh: protokolliert jeden Aufruf, verändert nichts außerhalb des Containers.
+# Die „Datenbank“ ist die Datei /tmp/db-inhalt (pg_dump schreibt sie in die Sicherung, pg_restore zurück).
+echo "docker $*" >> /tmp/docker.log
+ZUSTAND=/tmp/docker-laeuft
+case "$1" in
+  --version) echo "Docker version 27.0.0 (Attrappe)"; exit 0 ;;
+  info|pull|inspect) exit 0 ;;
+  ps)
+    [[ "$*" == *"project=disslxt-repo"* ]] && { [ -f /tmp/fremdes-repo ] && echo fremd1; exit 0; }
+    [ -f $ZUSTAND ] && [[ "$*" == *"com.docker.compose.project=disslxt"* ]] && echo fake123; exit 0 ;;
+  run)   # VAPID-Schlüssel mit Node aus dem Backend-Image
+    [[ "$*" == *"--entrypoint node"* ]] && echo "B$(printf 'v%.0s' $(seq 1 86)) $(printf 'p%.0s' $(seq 1 43))"; exit 0 ;;
+  compose) ;;
+  *) exit 0 ;;
+esac
+shift
+PROJ=""; DATEI=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --project-directory) PROJ=$2; shift 2 ;;
+    -f) DATEI=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
+gesund_starten() {
+  pkill -f gesund.py 2>/dev/null || true; sleep 0.2
+  grep -q 'kaputt' "$PROJ/docker-compose.yml" && { echo "migriert-von-kaputt" > /tmp/db-inhalt; return; }   # startet nie
+  port=$(sed -n 's/^APP_PORT=//p' "$PROJ/disslxt.conf"); v=$(sed -n 's/^DISSLXT_VERSION=//p' "$PROJ/disslxt.conf")
+  nohup python3 /attrappen/gesund.py "$port" "$v" >/dev/null 2>&1 &
+  sleep 0.5
+}
+case "${1:-}" in
+  version) echo "Docker Compose version v2.40.0 (Attrappe)" ;;
+  config)
+    python3 - "$DATEI" <<'PY' || exit 1
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+assert d["name"] and isinstance(d["services"], dict), "kein name/services"
+for n, s in d["services"].items():
+    assert "@sha256:" in s["image"], (n, s["image"])
+    assert s.get("read_only") is True and s.get("cap_drop") == ["ALL"], n
+    assert "no-new-privileges:true" in s.get("security_opt", []), n
+    assert s.get("mem_limit"), n
+assert d["services"]["web"]["network_mode"] == "host"
+assert all(p.startswith("127.0.0.1:") for p in d["services"]["backend"]["ports"]), "Backend nur lokal"
+assert "ports" not in d["services"]["db"] and d["networks"]["intern"]["internal"] is True
+PY
+    ;;
+  pull) ;;
+  up)
+    touch $ZUSTAND
+    shift; dienste=$(printf '%s\n' "$@" | grep -v '^-' | tr '\n' ' ')
+    if [ -z "$dienste" ] || [[ " $dienste " == *" backend "* ]]; then gesund_starten; fi ;;
+  stop) [[ "$*" == *backend* ]] && pkill -f gesund.py 2>/dev/null; true ;;
+  down) rm -f $ZUSTAND; pkill -f gesund.py || true ;;
+  ps) [ -f $ZUSTAND ] && echo "fakeid" ;;
+  exec)
+    shift; [ "$1" = -T ] && shift
+    dienst=$1; shift
+    case "$dienst:$*" in
+      db:pg_isready*) exit 0 ;;
+      db:pg_dump*) printf 'PGDMP:%s' "$(cat /tmp/db-inhalt 2>/dev/null)" ;;
+      db:pg_restore*) inhalt=$(cat); echo "${inhalt#PGDMP:}" > /tmp/db-inhalt ;;
+      db:psql*) cat >> /tmp/psql.log ;;
+      backend:*verwaltung.js\ owner*)
+        IFS= read -r pw; echo "owner $4 $5 len=${#pw}" >> /tmp/verwaltung.log
+        [ -f /tmp/owner-da ] && { echo "Es gibt schon einen Owner"; exit 3; }
+        touch /tmp/owner-da; echo owner ;;
+      backend:*verwaltung.js\ admin\ niemand*|backend:*verwaltung.js\ bestaetigen\ niemand*)
+        echo "Kein Konto und keine offene Registrierung"; exit 2 ;;
+      backend:*verwaltung.js\ admin*) echo "$*" >> /tmp/verwaltung.log; echo admin ;;
+      backend:*verwaltung.js\ bestaetigen*) echo "$*" >> /tmp/verwaltung.log; echo confirmed ;;
+      *) echo "exec $dienst $*" ;;
+    esac ;;
+  logs) echo "backend  | (Attrappe) Protokoll" ;;
+esac
+exit 0
