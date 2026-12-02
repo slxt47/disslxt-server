@@ -24,7 +24,7 @@ print(m["digest"])' "$json") || { echo "✕ $ref: $digest" >&2; exit 1; }
   echo "✓ DISSLXT_${gross}_IMAGE=$ref@$digest"
 done
 sed -i "s|^DISSLXT_VERSION=.*|DISSLXT_VERSION=$v|" versionen.env
-if ! grep -q AUSSTEHEND versionen.env; then
-  sed -i '/^# AUSSTEHEND:/,/^# Platzhalter verweigert/d' versionen.env
+if ! grep -qE '^[A-Z_]+=.*AUSSTEHEND' versionen.env; then
+  sed -i '/^#$/,/^# Platzhalter verweigert/d' versionen.env
 fi
 echo "versionen.env: DISSLXT_VERSION=$v – INSTALLER_VERSION und CHANGELOG.md noch von Hand anpassen."

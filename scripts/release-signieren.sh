@@ -42,7 +42,7 @@ gh release download "$tag" -R "$REPO" -D "$tmp/entwurf" -p disslxt-server.tar.gz
 git fetch -q origin tag "$tag" 2>/dev/null || true
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null || abbruch "Tag $tag lokal nicht vorhanden (git fetch origin tag $tag)"
 git archive "$tag" | tar -x -C "$tmp/lokal"
-grep -q 'AUSSTEHEND' "$tmp/lokal/versionen.env" && abbruch "versionen.env im Tag enthält noch Platzhalter"
+grep -qE '^[A-Z_]+=.*AUSSTEHEND' "$tmp/lokal/versionen.env" && abbruch "versionen.env im Tag enthält noch Platzhalter"
 ( cd "$tmp/lokal" && bash scripts/release-bauen.sh "$tmp/lokal/aus" >/dev/null )
 tar -xzf "$tmp/entwurf/disslxt-server.tar.gz" -C "$tmp/a"
 tar -xzf "$tmp/lokal/aus/disslxt-server.tar.gz" -C "$tmp/b"

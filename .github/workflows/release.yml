@@ -17,7 +17,7 @@ jobs:
         run: |
           v="$(sed -n 's/^INSTALLER_VERSION=//p' versionen.env)"
           [ "${GITHUB_REF_NAME}" = "v$v" ] || { echo "::error::Tag ${GITHUB_REF_NAME} passt nicht zu INSTALLER_VERSION $v"; exit 1; }
-          if grep -q 'AUSSTEHEND' versionen.env; then echo "::error::versionen.env enthält noch Platzhalter statt Image-Digests"; exit 1; fi
+          if grep -qE '^[A-Z_]+=.*AUSSTEHEND' versionen.env; then echo "::error::versionen.env enthält noch Platzhalter statt Image-Digests"; exit 1; fi
       - name: Installer-Test
         run: bash tests/inst-test.sh
       - name: Bauen (ohne Signatur)
